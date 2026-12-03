@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sshOverWeb</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a1d2b'/%3E%3Cpath d='M8 10l7 6-7 6' fill='none' stroke='%237dcfff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M18 23h7' stroke='%23e0af68' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.css">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&display=swap');
+
+:root {
+  --bg: #0f1117; --panel: #161a24; --field: #0c0e14; --line: #262c3b;
+  --text: #c0caf5; --muted: #6f7894; --accent: #7dcfff; --accent-ink: #0b1a22;
+  --ok: #9ece6a; --warn: #e0af68; --err: #f7768e; --termbg: #0f1117;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f3f4f7; --panel: #ffffff; --field: #f3f4f7; --line: #d9dde6;
+    --text: #343b58; --muted: #7a8196; --accent: #1f5fbf; --accent-ink: #ffffff;
+    --ok: #2f7d32; --warn: #a15c00; --err: #c2254f; --termbg: #ffffff;
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); font: 14px/1.5 var(--mono); }
+[hidden] { display: none !important; }
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- connect screen ---------- */
+#connect { min-height: 100%; display: grid; place-items: center; padding: 24px 16px; }
+.card { width: min(560px, 100%); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 26px 26px 22px; }
+h1 { margin: 0 0 4px; font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
+h1 i { color: var(--accent); font-style: normal; }
+.sub { margin: 0 0 22px; color: var(--muted); font-size: 12.5px; }
+.row { display: grid; grid-template-columns: 92px 1fr; align-items: center; gap: 6px 12px; margin-bottom: 10px; }
+.row > label { color: var(--muted); font-size: 12.5px; }
+.row.two { grid-template-columns: 92px 1fr 64px 1fr; }
+input[type=text], input[type=password], input[type=number] {
+  width: 100%; background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; min-width: 0;
+}
+input::placeholder { color: var(--muted); opacity: .6; }
+.seg { display: grid; grid-template-columns: 1fr 1fr; background: var(--field); border: 1px solid var(--line); border-radius: 8px; padding: 3px; margin: 18px 0 16px; }
+.seg button { background: none; border: 0; padding: 7px; border-radius: 6px; color: var(--muted); cursor: pointer; }
+.seg button[aria-pressed=true] { background: var(--panel); color: var(--text); box-shadow: 0 0 0 1px var(--line); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: -2px 0 10px 104px; }
+.chips button { background: none; border: 1px solid var(--line); border-radius: 99px; padding: 2px 10px; font-size: 12px; color: var(--muted); cursor: pointer; }
+.chips button:hover { color: var(--text); border-color: var(--muted); }
+.eye { position: relative; }
+.eye input { padding-right: 56px; }
+.eye button { position: absolute; right: 4px; top: 4px; bottom: 4px; background: none; border: 0; color: var(--muted); cursor: pointer; padding: 0 8px; }
+.go { width: 100%; margin-top: 8px; padding: 10px; border: 0; border-radius: 7px; background: var(--accent); color: var(--accent-ink); font-weight: 700; cursor: pointer; }
+.go:hover { filter: brightness(1.08); }
+.err { min-height: 20px; margin: 10px 0 0; color: var(--err); font-size: 12.5px; }
+details { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; color: var(--muted); font-size: 12.5px; }
+summary { cursor: pointer; }
+pre { margin: 10px 0 0; padding: 10px 12px; background: var(--field); border: 1px solid var(--line); border-radius: 6px; overflow-x: auto; color: var(--text); font: 12px/1.6 var(--mono); }
+.note { margin: 10px 0 0; font-size: 12px; }
+
+/* ---------- terminal screen ---------- */
+#term-screen { height: 100dvh; display: flex; flex-direction: column; background: var(--termbg); }
+.bar { display: flex; align-items: center; gap: 8px; padding: 7px 10px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); flex: none; }
+.dot.live { background: var(--ok); }
+.dot.closed { background: var(--err); }
+.dot.wait { animation: pulse 1s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .dot.wait { animation: none; } }
+.tabs { display: flex; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.tab { display: flex; align-items: center; gap: 8px; max-width: 190px; padding: 3px 4px 3px 10px; border: 1px solid transparent; border-radius: 6px; color: var(--muted); cursor: pointer; font-size: 12.5px; white-space: nowrap; }
+.tab:hover { color: var(--text); }
+.tab[aria-selected=true] { background: var(--termbg); border-color: var(--line); color: var(--text); }
+.tl { overflow: hidden; text-overflow: ellipsis; }
+.x { background: none; border: 0; border-radius: 4px; width: 20px; height: 20px; line-height: 1; color: var(--muted); cursor: pointer; padding: 0; flex: none; }
+.x:hover { background: var(--line); color: var(--text); }
+.sp { flex: 1; }
+.cancel { float: right; }
+.tb { background: none; border: 1px solid var(--line); border-radius: 6px; padding: 3px 10px; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+.tb:hover { border-color: var(--muted); }
+.termwrap { flex: 1; min-height: 0; padding: 8px 6px 6px 12px; background: var(--termbg); }
+.pane { width: 100%; height: 100%; }
+.xterm-viewport { background: transparent !important; }
+
+/* ---------- download dialog ---------- */
+dialog { width: min(460px, calc(100% - 24px)); background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 20px; }
+dialog::backdrop { background: rgba(0,0,0,.55); }
+dialog h2 { margin: 0 0 4px; font-size: 16px; }
+dialog p { margin: 0 0 12px; color: var(--muted); font-size: 12.5px; }
+.prog { height: 4px; background: var(--field); border-radius: 4px; margin-top: 12px; overflow: hidden; }
+.prog > div { height: 100%; width: 0; background: var(--accent); }
+.dlmsg { min-height: 20px; margin-top: 8px; font-size: 12.5px; color: var(--muted); }
+.dlmsg.bad { color: var(--err); }
+.acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+.acts .go { width: auto; margin: 0; padding: 8px 16px; }
+.acts .tb { padding: 8px 14px; }
+
+@media (max-width: 520px) {
+  .row, .row.two { grid-template-columns: 1fr; }
+  .chips { margin-left: 0; }
+  .card { padding: 20px 16px; }
+}
+</style>
+</head>
+<body>
+
+<main id="connect">
+  <form class="card" id="form" autocomplete="off">
+    <button type="button" class="tb cancel" id="cancel" hidden>Back to terminals</button>
+    <h1>ssh<i>Over</i>Web</h1>
+    <p class="sub">A browser terminal for your own machine. The session key travels inside the first encrypted WebSocket packet, never in the URL.</p>
+
+    <div class="row"><label for="url">tunnel link</label>
+      <input id="url" type="text" spellcheck="false" placeholder="https://random-words.trycloudflare.com"></div>
+    <div class="row"><label for="tok">session key</label>
+      <div class="eye"><input id="tok" type="password" spellcheck="false" placeholder="64 hex characters from the server console"><button type="button" id="eye">show</button></div></div>
+
+    <div class="seg" role="group" aria-label="Session type">
+      <button type="button" data-mode="ssh" aria-pressed="true">SSH remote</button>
+      <button type="button" data-mode="local" aria-pressed="false">Local program</button>
+    </div>
+
+    <div id="p-ssh">
+      <div class="row two"><label for="host">host</label><input id="host" type="text" spellcheck="false" placeholder="192.168.1.10">
+        <label for="port" style="text-align:right">port</label><input id="port" type="number" min="1" max="65535" value="22"></div>
+      <div class="row"><label for="usr">user</label><input id="usr" type="text" spellcheck="false" autocapitalize="none"></div>
+      <div class="row"><label for="pw">password</label><input id="pw" type="password" autocomplete="new-password"></div>
+    </div>
+
+    <div id="p-local" hidden>
+      <div class="row"><label for="cmd">program</label><input id="cmd" type="text" spellcheck="false" placeholder="cmd.exe  or  C:\Program Files\PowerShell\7\pwsh.exe"></div>
+      <div class="chips" id="chips"><button type="button">cmd.exe</button><button type="button">pwsh.exe</button><button type="button">powershell.exe</button><button type="button">wsl.exe</button></div>
+      <div class="row"><label for="cwd">start in</label><input id="cwd" type="text" spellcheck="false" placeholder="optional folder, e.g. C:\Users\me"></div>
+      <p class="note">Needs the server started with <b>--local</b>. Arguments are allowed: <b>cmd.exe /k echo hi</b>.</p>
+    </div>
+
+    <button class="go" type="submit">Connect</button>
+    <p class="err" id="err" role="alert"></p>
+
+    <details>
+      <summary>Server setup</summary>
+      <pre id="setup"></pre>
+      <p class="note">Paste the <b>trycloudflare.com</b> link and the session key the server prints. A new key is generated on every start.</p>
+    </details>
+  </form>
+</main>
+
+<section id="term-screen" hidden>
+  <div class="bar" role="tablist">
+    <div class="tabs" id="tabs"></div>
+    <button class="tb" id="add" type="button" aria-label="New session" title="New session">+</button>
+    <span class="sp"></span>
+    <button class="tb" id="dl" type="button">Download</button>
+    <button class="tb" id="fm" type="button" aria-label="Smaller text">A−</button>
+    <button class="tb" id="fp" type="button" aria-label="Larger text">A+</button>
+  </div>
+  <div class="termwrap" id="wrap"></div>
+</section>
+
+<dialog id="dlg">
+  <h2>Download a file</h2>
+  <p>Path is relative to the server’s <b>--download-root</b> folder.</p>
+  <input id="dlpath" type="text" spellcheck="false" placeholder="logs/output.txt">
+  <div class="prog"><div id="bar"></div></div>
+  <div class="dlmsg" id="dlmsg"></div>
+  <div class="acts">
+    <button class="tb" type="button" id="dlclose">Close</button>
+    <button class="go" type="button" id="dlgo">Download</button>
+  </div>
+</dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.js"></script>
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const FONT = '"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace';
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("sow." + k); return v === null ? d : v; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("sow." + k, v); } catch {} }
+};
+
+const THEMES = {
+  dark: { background: "#0f1117", foreground: "#c0caf5", cursor: "#c0caf5", selectionBackground: "#33467c",
+    black: "#15161e", red: "#f7768e", green: "#9ece6a", yellow: "#e0af68", blue: "#7aa2f7", magenta: "#bb9af7", cyan: "#7dcfff", white: "#a9b1d6",
+    brightBlack: "#565f89", brightRed: "#ff899d", brightGreen: "#b9f27c", brightYellow: "#ffc777", brightBlue: "#9ab8ff", brightMagenta: "#c9adff", brightCyan: "#a4daff", brightWhite: "#d5d6db" },
+  light: { background: "#ffffff", foreground: "#343b58", cursor: "#343b58", selectionBackground: "#c5cde8",
+    black: "#0f0f14", red: "#8c4351", green: "#485e30", yellow: "#8f5e15", blue: "#34548a", magenta: "#5a4a78", cyan: "#0f4b6e", white: "#6c6e75",
+    brightBlack: "#9699a3", brightRed: "#a8505f", brightGreen: "#5b7a3a", brightYellow: "#a8751f", brightBlue: "#4268a8", brightMagenta: "#7060a0", brightCyan: "#1a6590", brightWhite: "#343b58" }
+};
+const mq = matchMedia("(prefers-color-scheme: light)");
+const themeNow = () => (mq.matches ? THEMES.light : THEMES.dark);
+mq.addEventListener("change", () => tabs.forEach(t => { if (t.term) t.term.options.theme = themeNow(); }));
+
+let mode = "ssh";
+const enc = new TextEncoder();
+
+/* ---------- form ---------- */
+$("#url").value = store.get("url", /^https?:$/.test(location.protocol) && /^(127\.0\.0\.1|localhost)$/.test(location.hostname) ? location.origin : "");
+for (const k of ["host", "port", "usr", "cmd", "cwd"]) { const v = store.get(k, ""); if (v) $("#" + k).value = v; }
+setMode(store.get("mode", "ssh"));
+$("#setup").textContent =
+  "webssh.exe --origin " + (location.origin === "null" ? "https://<you>.github.io" : location.origin) + " --local --download-root C:\\share\n" +
+  "cloudflared tunnel --url http://127.0.0.1:8080";
+
+function setMode(m) {
+  mode = m;
+  document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === m)));
+  $("#p-ssh").hidden = m !== "ssh";
+  $("#p-local").hidden = m !== "local";
+}
+document.querySelectorAll(".seg button").forEach(b => b.onclick = () => setMode(b.dataset.mode));
+$("#chips").onclick = e => { if (e.target.tagName === "BUTTON") { $("#cmd").value = e.target.textContent; $("#cmd").focus(); } };
+$("#eye").onclick = () => {
+  const t = $("#tok"), show = t.type === "password";
+  t.type = show ? "text" : "password"; $("#eye").textContent = show ? "hide" : "show";
+};
+
+/* "xyz.trycloudflare.com", "https://xyz...", "wss://xyz.../ws" -> both endpoints */
+function parseEndpoint(raw) {
+  let s = raw.trim();
+  if (!s) throw new Error("Enter the tunnel link printed by cloudflared.");
+  if (!/^[a-z]+:\/\//i.test(s)) s = (/^(localhost|127\.0\.0\.1)(:|\/|$)/.test(s) ? "http://" : "https://") + s;
+  let u; try { u = new URL(s); } catch { throw new Error("That does not look like a valid link."); }
+  if (!/^(https?|wss?):$/.test(u.protocol)) throw new Error("Use an https:// link.");
+  const secure = u.protocol === "https:" || u.protocol === "wss:";
+  return { ws: (secure ? "wss://" : "ws://") + u.host + "/ws", http: (secure ? "https://" : "http://") + u.host };
+}
+const fail = m => { $("#err").textContent = m; };
+
+$("#form").onsubmit = async e => {
+  e.preventDefault(); fail("");
+  let ep; try { ep = parseEndpoint($("#url").value); } catch (x) { return fail(x.message); }
+  const tok = $("#tok").value.trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(tok)) return fail("The session key is 64 hex characters, shown in the server console.");
+
+  const req = { tok, mode };
+  let label;
+  if (mode === "ssh") {
+    const host = $("#host").value.trim(), usr = $("#usr").value.trim(), port = $("#port").value || "22";
+    if (!host || !usr) return fail("Host and user are required.");
+    Object.assign(req, { host, port: String(port), usr, pw: $("#pw").value });
+    label = usr + "@" + host + (port !== "22" ? ":" + port : "");
+  } else {
+    const cmd = $("#cmd").value.trim() || "cmd.exe";
+    Object.assign(req, { cmd, cwd: $("#cwd").value.trim() });
+    label = cmd;
+  }
+  for (const k of ["url", "host", "port", "usr", "cmd", "cwd"]) store.set(k, $("#" + k).value.trim());
+  store.set("mode", mode);
+  $("#pw").value = "";
+  await openSession(ep, req, label);
+};
+
+/* ---------- sessions (tabs) ---------- */
+const tabs = [];
+let cur = null, fontsP = null;
+const fontsReady = () => fontsP || (fontsP = Promise.race([
+  Promise.all([document.fonts.load('400 14px "JetBrains Mono"'), document.fonts.load('700 14px "JetBrains Mono"')]),
+  new Promise(r => setTimeout(r, 3000))
+]).catch(() => {}));
+const status = (t, kind) => { t.dot.className = "dot " + kind; };
+
+function select(t) {
+  cur = t;
+  tabs.forEach(x => { x.pane.hidden = x !== t; x.el.setAttribute("aria-selected", String(x === t)); });
+  document.title = t.label + " - sshOverWeb";
+  if (t.fit) { t.fit.fit(); t.term.refresh(0, t.term.rows - 1); t.term.focus(); }
+}
+
+function showForm() {
+  fail("");
+  $("#cancel").hidden = !tabs.length;
+  $("#term-screen").hidden = true; $("#connect").hidden = false;
+}
+$("#add").onclick = showForm;
+$("#cancel").onclick = () => { $("#connect").hidden = true; $("#term-screen").hidden = false; if (cur) select(cur); };
+
+async function openSession(ep, req, label) {
+  const t = { label, mode: req.mode, http: ep.http, tok: req.tok, ws: null, term: null, fit: null, keep: 0, authSent: false, opened: false, dead: false };
+  t.pane = document.createElement("div"); t.pane.className = "pane"; $("#wrap").appendChild(t.pane);
+  t.el = document.createElement("div"); t.el.className = "tab"; t.el.setAttribute("role", "tab");
+  t.dot = document.createElement("span"); t.dot.className = "dot wait";
+  const tl = document.createElement("span"); tl.className = "tl"; tl.textContent = label;
+  const x = document.createElement("button"); x.type = "button"; x.className = "x"; x.textContent = "×"; x.setAttribute("aria-label", "Close tab");
+  t.el.append(t.dot, tl, x);
+  t.el.onclick = e => (e.target === x ? closeTab(t) : select(t));
+  t.el.onauxclick = e => { if (e.button === 1) closeTab(t); };
+  $("#tabs").appendChild(t.el);
+  tabs.push(t);
+  $("#connect").hidden = true; $("#term-screen").hidden = false;
+  select(t);
+
+  await fontsReady();
+  if (t.dead) return;
+
+  const term = t.term = new Terminal({
+    fontFamily: FONT, fontSize: +store.get("fs", 14), fontWeight: "400", fontWeightBold: "700",
+    lineHeight: 1.2, cursorBlink: true, scrollback: 10000, macOptionIsMeta: true, theme: themeNow()
+  });
+  t.fit = new FitAddon.FitAddon();
+  term.loadAddon(t.fit);
+  term.open(t.pane);
+  t.fit.fit();
+  term.attachCustomKeyEventHandler(ev => {
+    if (ev.type === "keydown" && (ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "c" && term.hasSelection()) {
+      navigator.clipboard.writeText(term.getSelection()).catch(() => {});
+      return false; /* copy instead of sending ^C */
+    }
+    return true;
+  });
+  term.onData(d => sendInput(t, enc.encode(d)));
+  term.onBinary(d => sendInput(t, Uint8Array.from(d, c => c.charCodeAt(0))));
+  term.onResize(() => sendResize(t));
+  if (cur === t) term.focus();
+
+  req.cols = String(term.cols); req.rows = String(term.rows);
+  const ws = t.ws = new WebSocket(ep.ws);
+  ws.binaryType = "arraybuffer";
+  ws.onopen = () => {
+    t.opened = true;
+    ws.send(JSON.stringify(req)); /* first encrypted packet carries the key */
+    t.authSent = true;
+    status(t, "live");
+    t.keep = setInterval(() => sendResize(t), 25000); /* same-size resize = tunnel keep-alive */
+  };
+  ws.onmessage = ev => term.write(typeof ev.data === "string" ? ev.data : new Uint8Array(ev.data));
+  ws.onclose = () => {
+    clearInterval(t.keep);
+    status(t, "closed");
+    term.write(t.opened
+      ? "\r\n\x1b[90m[session closed - close this tab with x]\x1b[0m\r\n"
+      : "\r\n\x1b[31mCould not reach the server.\x1b[0m\r\n\x1b[90mCheck that cloudflared is running and that the server was started with\r\n--origin " + (location.origin === "null" ? "<the origin hosting this page>" : location.origin) + "\x1b[0m\r\n");
+  };
+}
+
+function sendInput(t, bytes) {
+  if (!t.ws || t.ws.readyState !== 1 || !t.authSent) return;
+  const m = new Uint8Array(bytes.length + 1); m[0] = 0; m.set(bytes, 1);
+  t.ws.send(m);
+}
+function sendResize(t) {
+  if (!t.ws || t.ws.readyState !== 1 || !t.authSent || !t.term) return;
+  const c = t.term.cols, r = t.term.rows;
+  t.ws.send(new Uint8Array([1, c >> 8, c & 255, r >> 8, r & 255]));
+}
+
+function closeTab(t) {
+  t.dead = true; clearInterval(t.keep);
+  if (t.ws) { t.ws.onclose = null; t.ws.close(); }
+  if (t.term) t.term.dispose();
+  t.pane.remove(); t.el.remove();
+  const i = tabs.indexOf(t); tabs.splice(i, 1);
+  if (!tabs.length) { cur = null; document.title = "sshOverWeb"; if (dlg.open) dlg.close(); showForm(); }
+  else if (cur === t) select(tabs[Math.min(i, tabs.length - 1)]);
+}
+
+let raf = 0;
+new ResizeObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => cur && cur.fit && cur.fit.fit()); }).observe($("#wrap"));
+
+function setFont(d) {
+  if (!cur || !cur.term) return;
+  const n = Math.min(28, Math.max(9, cur.term.options.fontSize + d));
+  store.set("fs", n);
+  tabs.forEach(x => { if (x.term) x.term.options.fontSize = n; });
+  cur.fit.fit(); cur.term.focus();
+}
+$("#fm").onclick = () => setFont(-1);
+$("#fp").onclick = () => setFont(1);
+
+/* ---------- download ---------- */
+const dlg = $("#dlg");
+$("#dl").onclick = () => { $("#dlmsg").textContent = ""; $("#dlmsg").className = "dlmsg"; $("#bar").style.width = "0"; dlg.showModal(); $("#dlpath").focus(); };
+$("#dlclose").onclick = () => dlg.close();
+dlg.addEventListener("close", () => cur && cur.term && cur.term.focus());
+$("#dlpath").onkeydown = e => { if (e.key === "Enter") $("#dlgo").click(); };
+
+$("#dlgo").onclick = async () => {
+  const msg = $("#dlmsg"), bar = $("#bar");
+  const bad = t => { msg.className = "dlmsg bad"; msg.textContent = t; };
+  msg.className = "dlmsg"; msg.textContent = ""; bar.style.width = "0";
+  const p = $("#dlpath").value.trim().replace(/\\/g, "/");
+  if (!p) return bad("Enter a file path.");
+  if (p.includes(":") || p.startsWith("/")) return bad("Use a path relative to the download folder (no drive letter, no leading slash).");
+  if (!cur) return bad("No active session.");
+  try {
+    msg.textContent = "Requesting…";
+    const res = await fetch(cur.http + "/dl?path=" + encodeURIComponent(p), {
+      headers: { Authorization: "Bearer " + cur.tok }, cache: "no-store", credentials: "omit"
+    });
+    if (!res.ok) return bad(res.status + " " + ((await res.text()).trim() || res.statusText));
+    const total = +res.headers.get("Content-Length") || 0;
+    const chunks = []; let got = 0;
+    const rd = res.body.getReader();
+    for (;;) {
+      const { done, value } = await rd.read();
+      if (done) break;
+      chunks.push(value); got += value.length;
+      if (total) bar.style.width = (got / total * 100).toFixed(1) + "%";
+      msg.textContent = (got / 1048576).toFixed(1) + (total ? " / " + (total / 1048576).toFixed(1) : "") + " MB";
+    }
+    const name = (p.split("/").pop() || "download").replace(/[<>:"|?*\x00-\x1f]/g, "_");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(chunks, { type: "application/octet-stream" }));
+    a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    bar.style.width = "100%"; msg.textContent = "Saved " + name + " (" + (got / 1048576).toFixed(2) + " MB)";
+  } catch (x) {
+    bad("Download failed: " + x.message + ". Is the origin allowed with --origin?");
+  }
+};
+</script>
+</body>
+</html>
