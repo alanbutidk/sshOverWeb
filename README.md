@@ -1,4 +1,4 @@
-<p align="center"><img src="logo/sshOverWeb.png" width="120" alt="sshOverWeb logo"></p>
+<p align="center"><img src="logo/sshOverWeb.svg" width="120" alt="sshOverWeb logo"></p>
 
 <h1 align="center">sshOverWeb</h1>
 
@@ -10,7 +10,6 @@ The page itself is just one HTML file, so it can live on GitHub Pages. The part 
 
 > [!NOTE]
 > Diagram made by `Claude AI`
-
 
 ```
  your browser                      Cloudflare                your PC
@@ -38,11 +37,24 @@ Install the tools once, from an MSYS2 UCRT64 shell:
 pacman -S git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-libssh mingw-w64-ucrt-x86_64-openssl mingw-w64-ucrt-x86_64-zlib
 ```
 
-Then fetch CivetWeb next to the source and compile everything into one exe:
+### With make (easiest)
+
+Install `make` too (`pacman -S make`), put the `Makefile`, `icon.rc` and `icon.ico` next to `sshonweb.c`, and run:
+
+```
+make
+```
+
+It downloads CivetWeb on the first run, embeds the icon and produces `sshonweb.exe`. Use `make clean` to remove the build output, or `make distclean` to also delete the downloaded CivetWeb folder.
+
+### By hand
+
+Or run the steps yourself. Fetch CivetWeb next to the source, embed the icon, and compile everything into one exe:
 
 ```
 git clone --depth 1 --branch v1.16 https://github.com/civetweb/civetweb
-gcc -O2 -o sshonweb.exe sshonweb.c civetweb/src/civetweb.c -Icivetweb/include -DUSE_WEBSOCKET -DNO_SSL -DNO_CGI -DLIBSSH_STATIC -mconsole -static -lssh -lssl -lcrypto -lz -lws2_32 -lbcrypt -lcrypt32 -liphlpapi -lgdi32 -luser32 -ladvapi32
+windres icon.rc -O coff -o icon.o
+gcc -O2 -o sshonweb.exe sshonweb.c icon.o civetweb/src/civetweb.c -Icivetweb/include -DUSE_WEBSOCKET -DNO_SSL -DNO_CGI -DLIBSSH_STATIC -mconsole -static -lssh -lssl -lcrypto -lz -lws2_32 -lbcrypt -lcrypt32 -liphlpapi -lgdi32 -luser32 -ladvapi32
 ```
 
 CivetWeb is compiled straight from its source, so there is no separate library to install. `-DNO_SSL` switches off CivetWeb's own HTTPS because the tunnel already provides it. `-DLIBSSH_STATIC` is needed for a static libssh build.
@@ -135,6 +147,8 @@ Anyone who has the session key and the link can run commands on your PC if you s
 ## Files
 
 - `logo.svg`: the project logo, the same icon as the page's favicon
+- `icon.ico` and `icon.rc`: the logo as a Windows icon, embedded into the exe at build time
+- `Makefile`: builds the exe (`make`)
 - `index.html`: the whole frontend (xterm.js is loaded from a CDN, the JetBrains Mono font from Google Fonts)
 - `sshonweb.c`: the server
 - `LICENSE`: the full GPL-3.0 text
