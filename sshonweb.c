@@ -1,7 +1,9 @@
 /*
- * sshOverWeb - browser terminal: SSH client + local shells (ConPTY) + file download.
+ * sshOverWeb - browser terminal: SSH client + local shells (ConPTY) + file
+ * download.
  *
- *   browser (xterm.js, hosted anywhere)  --wss-->  cloudflared  -->  this server
+ *   browser (xterm.js, hosted anywhere)  --wss-->  cloudflared  -->  this
+ * server
  *
  * Usage:
  *   webssh.exe [--port N] [--origin https://you.github.io]... [--local]
@@ -9,9 +11,9 @@
  *
  *   --origin         extra allowed browser origin (the page that hosts the
  *                    frontend, e.g. GitHub Pages). Repeatable (max 4).
- *   --local          allow starting local programs (cmd.exe, pwsh.exe, any path)
- *                    in a pseudo-console. OFF by default: it is remote code
- *                    execution for whoever holds the session key.
+ *   --local          allow starting local programs (cmd.exe, pwsh.exe, any
+ * path) in a pseudo-console. OFF by default: it is remote code execution for
+ * whoever holds the session key.
  *   --download-root  enable GET /dl?path=... for files below DIR only.
  *   --web            frontend file to serve at / (default: index.html).
  *
@@ -40,7 +42,8 @@
 #pragma comment(lib, "bcrypt.lib")
 #pragma comment(lib, "ws2_32.lib")
 
-#define MAX_AUTH_MSG 4096 /* max size of the first (login) WebSocket message */
+#define MAX_AUTH_MSG 4096 /* max size of the first (login) WebSocket message   \
+                           */
 #define MAX_ORIGINS 4
 
 enum { MODE_SSH = 0, MODE_LOCAL = 1 };
@@ -170,11 +173,21 @@ static int json_get_str(const char *json, size_t jlen, const char *key,
           char c = *p++;
           unsigned cp;
           switch (c) {
-          case 'n': cp = '\n'; break;
-          case 'r': cp = '\r'; break;
-          case 't': cp = '\t'; break;
-          case 'b': cp = '\b'; break;
-          case 'f': cp = '\f'; break;
+          case 'n':
+            cp = '\n';
+            break;
+          case 'r':
+            cp = '\r';
+            break;
+          case 't':
+            cp = '\t';
+            break;
+          case 'b':
+            cp = '\b';
+            break;
+          case 'f':
+            cp = '\f';
+            break;
           case 'u': {
             if (!hex4(p, end, &cp))
               return 0;
@@ -189,7 +202,9 @@ static int json_get_str(const char *json, size_t jlen, const char *key,
             }
             break;
           }
-          default: cp = (unsigned char)c; break; /* \" \\ \/ */
+          default:
+            cp = (unsigned char)c;
+            break; /* \" \\ \/ */
           }
           i = put_utf8(out, i, out_sz, cp);
         } else {
@@ -368,7 +383,8 @@ static int download_handler(struct mg_connection *conn) {
   if (h == INVALID_HANDLE_VALUE)
     return http_reply(conn, 404, "Not Found", "File not found", cors);
 
-  /* resolve symlinks / junctions / ".." and require the result to be inside root */
+  /* resolve symlinks / junctions / ".." and require the result to be inside
+   * root */
   wchar_t fin[2048];
   DWORD fl = GetFinalPathNameByHandleW(h, fin, 2048,
                                        FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
@@ -468,9 +484,10 @@ static int verify_host_key(struct mg_connection *conn, ssh_session s) {
       ws_say(conn, "(warning: could not save to known_hosts)\r\n");
     return 1;
   case SSH_KNOWN_HOSTS_CHANGED:
-    snprintf(msg, sizeof(msg),
-             "HOST KEY CHANGED - possible man-in-the-middle. Refusing.\r\n%s\r\n",
-             fpbuf);
+    snprintf(
+        msg, sizeof(msg),
+        "HOST KEY CHANGED - possible man-in-the-middle. Refusing.\r\n%s\r\n",
+        fpbuf);
     ws_say(conn, msg);
     return 0;
   case SSH_KNOWN_HOSTS_OTHER:
@@ -630,7 +647,8 @@ static int start_local_session(struct mg_connection *conn, client_ctx *ctx,
     return 0;
   }
   /* "C:\Program Files\...\pwsh.exe" typed without quotes must not be
-   * misparsed by CreateProcess as "C:\Program.exe" - quote it if it is a file */
+   * misparsed by CreateProcess as "C:\Program.exe" - quote it if it is a file
+   */
   if (wcschr(tmp, L' ') && tmp[0] != L'"' &&
       GetFileAttributesW(tmp) != INVALID_FILE_ATTRIBUTES)
     _snwprintf(wcmd, 1100, L"\"%ls\"", tmp);
@@ -667,9 +685,10 @@ static int start_local_session(struct mg_connection *conn, client_ctx *ctx,
   CloseHandle(out_w);
   if (FAILED(hr)) {
     ctx->hpc = NULL;
-    snprintf(err, sizeof(err),
-             "CreatePseudoConsole failed (0x%08lx). Needs Windows 10 1809+.\r\n",
-             (unsigned long)hr);
+    snprintf(
+        err, sizeof(err),
+        "CreatePseudoConsole failed (0x%08lx). Needs Windows 10 1809+.\r\n",
+        (unsigned long)hr);
     ws_say(conn, err);
     return 0;
   }
@@ -709,7 +728,8 @@ static int start_local_session(struct mg_connection *conn, client_ctx *ctx,
   }
   ctx->proc = pi.hProcess;
 
-  /* Job object: closing the tab kills the whole process tree, not just the shell. */
+  /* Job object: closing the tab kills the whole process tree, not just the
+   * shell. */
   ctx->job = CreateJobObjectW(NULL, NULL);
   if (ctx->job) {
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION li;
@@ -831,7 +851,8 @@ static int ws_data_handler(struct mg_connection *conn, int bits, char *data,
     return ok;
   }
 
-  /* ---- later messages: [0x00 | bytes] = input, [0x01 | cols16 | rows16] = resize ---- */
+  /* ---- later messages: [0x00 | bytes] = input, [0x01 | cols16 | rows16] =
+   * resize ---- */
   if (!InterlockedCompareExchange(&ctx->active, 0, 0))
     return 0;
   unsigned char msg_type = (unsigned char)data[0];
@@ -892,7 +913,8 @@ static void ws_close_handler(const struct mg_connection *conn, void *cbdata) {
     DWORD w = WaitForSingleObject(ctx->reader_thread, 5000);
     CloseHandle(ctx->reader_thread);
     if (w != WAIT_OBJECT_0)
-      return; /* reader is stuck: leak ctx rather than free it under the thread */
+      return; /* reader is stuck: leak ctx rather than free it under the thread
+               */
   }
 
   if (ctx->in_w)
@@ -932,12 +954,13 @@ static void usage(const char *exe) {
 static int add_origin(const char *s) {
   if (g_norigins >= MAX_ORIGINS)
     return 0;
-  size_t scheme = strncmp(s, "https://", 8) == 0   ? 8
+  size_t scheme = strncmp(s, "https://", 8) == 0  ? 8
                   : strncmp(s, "http://", 7) == 0 ? 7
                                                   : 0;
   if (!scheme)
     return 0;
-  const char *slash = strchr(s + scheme, '/'); /* keep scheme://host[:port] only */
+  const char *slash =
+      strchr(s + scheme, '/'); /* keep scheme://host[:port] only */
   size_t n = slash ? (size_t)(slash - s) : strlen(s);
   if (n <= scheme || n >= sizeof(g_origins[0]))
     return 0;
@@ -1042,7 +1065,8 @@ int main(int argc, char **argv) {
   printf("\nTunnel it with:  cloudflared tunnel --url http://127.0.0.1:%d\n",
          g_port);
   printf("Paste the https://....trycloudflare.com link into the frontend.\n");
-  printf("\nEPHEMERAL SESSION KEY:\n%s\n", RUNTIME_TOKEN);
+  printf("\nSSHOverWeb Token (DO NOT SHARE WITH ANYONE!):\n%s\n",
+         RUNTIME_TOKEN);
   printf("\nPress Enter to quit.\n");
   fflush(stdout);
   getchar();
