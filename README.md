@@ -8,7 +8,9 @@ Open a web page, paste a link and a key, and you get a proper terminal with tabs
 
 The page itself is just one HTML file, so it can live on GitHub Pages. The part that actually runs your shells is a small C program on your PC.
 
-> [!NOTE] Diagram by claude AI
+> [!NOTE]
+> Diagram by claude AI
+
 
 ```
  your browser                      Cloudflare                your PC
