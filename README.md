@@ -1,12 +1,14 @@
-# sshOverWeb
+<p align="center"><img src="logo/sshOverWeb.png" width="120" alt="sshOverWeb logo"></p>
 
-A terminal in your browser that talks to your own Windows machine.
+<h1 align="center">sshOverWeb</h1>
+
+<p align="center">A terminal in your browser that talks to your own Windows machine.</p>
 
 Open a web page, paste a link and a key, and you get a proper terminal with tabs: `cmd.exe` in one, PowerShell in another, an SSH session to a Linux box in a third. You can also pull files down to whatever device you're on.
 
 The page itself is just one HTML file, so it can live on GitHub Pages. The part that actually runs your shells is a small C program on your PC.
 
-> [!NOTE] Diagram below made by claude!
+> [!NOTE] Diagram by claude AI
 
 ```
  your browser                      Cloudflare                your PC
@@ -130,6 +132,7 @@ Anyone who has the session key and the link can run commands on your PC if you s
 
 ## Files
 
+- `logo.svg`: the project logo, the same icon as the page's favicon
 - `index.html`: the whole frontend (xterm.js is loaded from a CDN, the JetBrains Mono font from Google Fonts)
 - `sshonweb.c`: the server
 - `LICENSE`: the full GPL-3.0 text
