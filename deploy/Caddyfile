@@ -1,0 +1,5 @@
+# sshOverWeb behind Caddy: automatic HTTPS and WebSocket handling, nothing else to set up.
+# Start the server with --origin <your frontend> and/or --phone (see deploy/nginx.conf).
+term.example.com {
+    reverse_proxy 127.0.0.1:8080
+}

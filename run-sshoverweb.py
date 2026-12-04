@@ -10,12 +10,14 @@ import ctypes
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import threading
 import time
 from collections import deque
 from ctypes import wintypes
+from urllib.parse import quote, urlparse
 
 DEFAULT_DOWNLOAD_ROOT = r"C:\sshoverweb_downloads"
 EXE_NAMES = ("sshonweb.exe", "sshonweb_s.exe", "webssh.exe")
@@ -144,12 +146,14 @@ def watch_tunnel(proc):
             m = LINK_RE.search(line)
             if m:
                 link = m.group(0)
+                STATE["tunnel"] = link
                 print("[launcher] Tunnel link: " + link, flush=True)
                 continue
             if PROBLEM_RE.search(line):
                 problems.append(line.strip())
     proc.wait()
     if link is None:
+        STATE["tunnel_dead"] = True
         print("[launcher] cloudflared exited without giving a link.", flush=True)
         for p in problems:
             print("[launcher]   " + p, flush=True)
@@ -172,13 +176,103 @@ def start_tunnel(explicit, port):
     return proc
 
 
+STATE = {"tunnel": None, "tunnel_dead": False}
+PAIR_RE = re.compile(r"PAIR CODE: ([A-Z2-9]{8})")
+
+
+def lan_ip():
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("10.255.255.255", 1))
+        return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+    finally:
+        s.close()
+
+
+def server_bind(server_args):
+    if "--bind" in server_args:
+        try:
+            return server_args[server_args.index("--bind") + 1]
+        except IndexError:
+            pass
+    return "127.0.0.1"
+
+
+def pair_link(args, server_args, code):
+    """sshow://pair link for the phone: your own proxy, else the tunnel, else the LAN."""
+    port = server_port(server_args)
+    bind = server_bind(server_args)
+    if args.public_url:
+        base = args.public_url
+    elif STATE["tunnel"]:
+        base = STATE["tunnel"]
+    elif bind not in ("127.0.0.1", "localhost"):
+        base = "http://%s:%d" % (lan_ip() if bind in ("0.0.0.0", "::") else bind, port)
+    else:
+        base = "http://127.0.0.1:%d" % port
+    if "://" not in base:
+        base = "https://" + base
+    u = urlparse(base)
+    tls = "&tls=1" if u.scheme in ("https", "wss") else ""
+    return "sshow://pair?host=%s&code=%s%s" % (quote(u.netloc, safe=":"), code, tls)
+
+
+def show_qr(link):
+    try:
+        import qrcode
+    except ImportError:
+        print("[launcher] (pip install qrcode  to show a QR code here)", flush=True)
+        return
+    qr = qrcode.QRCode(border=1)
+    qr.add_data(link)
+    qr.make(fit=True)
+    qr.print_ascii(invert=True)
+
+
+def show_pair(args, server_args, code):
+    def run():
+        waiting_for_tunnel = (not args.public_url and args.tunnel == "cloudflared"
+                              and not args.no_tunnel)
+        if waiting_for_tunnel:
+            for _ in range(60):  # the tunnel link shows up a few seconds after start
+                if STATE["tunnel"] or STATE["tunnel_dead"]:
+                    break
+                time.sleep(0.5)
+        link = pair_link(args, server_args, code)
+        print("[launcher] Link your phone (code valid 2 minutes):", flush=True)
+        print("[launcher]   " + link, flush=True)
+        show_qr(link)
+    threading.Thread(target=run, daemon=True).start()
+
+
+def forward_stdin(proc):
+    """Console input (Enter, p, l, r <id>) goes to the server."""
+    try:
+        for line in sys.stdin:
+            proc.stdin.write(line)
+            proc.stdin.flush()
+    except (OSError, ValueError):
+        pass
+    finally:
+        try:
+            proc.stdin.close()
+        except OSError:
+            pass
+
+
 def main():
     if sys.platform != "win32":
         sys.exit("This launcher is Windows-only (the server uses ConPTY).")
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, OSError):
+        pass
 
     ap = argparse.ArgumentParser(
-        description="Run sshonweb and copy its session key to the clipboard. "
-                    "Any other options (--origin, --local, --port, --web ...) are passed to the server.",
+        description="Run sshonweb, copy its session key, and expose it. "
+                    "Any other options (--origin, --local, --port, --pair, --web ...) are passed to the server.",
         allow_abbrev=False,
     )
     ap.add_argument("--exe", help="path to the server exe (default: next to this script)")
@@ -186,9 +280,23 @@ def main():
                     help="folder that downloads are allowed from (default: %(default)s)")
     ap.add_argument("--no-downloads", action="store_true", help="start without file downloads")
     ap.add_argument("--no-copy", action="store_true", help="do not copy the session key")
-    ap.add_argument("--no-tunnel", action="store_true", help="do not start cloudflared")
+    ap.add_argument("--tunnel", choices=("cloudflared", "none"), default="cloudflared",
+                    help="how to expose the server (default: cloudflared). "
+                         "Use none with nginx, Caddy, Tailscale or --lan.")
+    ap.add_argument("--no-tunnel", action="store_true", help="same as --tunnel none")
     ap.add_argument("--cloudflared", help="path to cloudflared (default: found on PATH)")
+    ap.add_argument("--public-url", help="address your own proxy serves (nginx, Caddy, Tailscale); "
+                                         "used in the phone QR code")
+    ap.add_argument("--lan", action="store_true",
+                    help="listen on your network (--bind 0.0.0.0 --phone) for a phone on the same Wi-Fi")
     args, server_args = ap.parse_known_args()
+    if args.no_tunnel:
+        args.tunnel = "none"
+    if args.lan:
+        if "--bind" not in server_args:
+            server_args += ["--bind", "0.0.0.0"]
+        if "--phone" not in server_args and "--pair" not in server_args:
+            server_args += ["--phone"]
 
     exe = find_exe(args.exe)
     cmd = [exe]
@@ -202,11 +310,16 @@ def main():
     # cwd = exe folder, so a relative --web index.html resolves next to the exe.
     proc = subprocess.Popen(
         cmd, cwd=os.path.dirname(exe),
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         text=True, encoding="utf-8", errors="replace", bufsize=1,
     )
+    threading.Thread(target=forward_stdin, args=(proc,), daemon=True).start()
 
-    tunnel = None if args.no_tunnel else start_tunnel(args.cloudflared, server_port(server_args))
+    tunnel = None
+    if args.tunnel == "cloudflared":
+        tunnel = start_tunnel(args.cloudflared, server_port(server_args))
+    if args.public_url:
+        print("[launcher] Public address: " + args.public_url, flush=True)
 
     token = None
     try:
@@ -220,6 +333,9 @@ def main():
                         print("[launcher] Session key copied to the clipboard.", flush=True)
                     except OSError as e:
                         print("[launcher] Could not copy the key: %s" % e, flush=True)
+            m = PAIR_RE.search(line)
+            if m:
+                show_pair(args, server_args, m.group(1))
         rc = proc.wait()
     except KeyboardInterrupt:
         proc.terminate()
