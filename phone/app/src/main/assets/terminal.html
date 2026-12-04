@@ -1,0 +1,48 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<link rel="stylesheet" href="xterm.css">
+<style>
+@font-face { font-family: "JetBrains Mono"; font-weight: 400; src: url(jb400.woff2) format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 700; src: url(jb700.woff2) format("woff2"); }
+html, body { margin: 0; height: 100%; background: #0f1117; overflow: hidden; }
+#t { position: absolute; inset: 0; padding: 4px 4px 0 6px; }
+</style>
+</head>
+<body>
+<div id="t"></div>
+<script src="xterm.js"></script>
+<script src="xterm-addon-fit.js"></script>
+<script>
+const term = new Terminal({
+  fontFamily: '"JetBrains Mono", monospace', fontSize: 14, fontWeightBold: "700",
+  cursorBlink: true, scrollback: 5000,
+  theme: { background: "#0f1117", foreground: "#c0caf5", cursor: "#c0caf5", selectionBackground: "#33467c" }
+});
+const fit = new FitAddon.FitAddon();
+term.loadAddon(fit);
+term.open(document.getElementById("t"));
+
+function doFit() {
+  const d = fit.proposeDimensions();
+  if (!d || !d.cols || !d.rows) return;
+  fit.fit();
+  Android.onResize(term.cols, term.rows);
+}
+new ResizeObserver(doFit).observe(document.getElementById("t"));
+term.onData(d => Android.onInput(d));
+
+function termWrite(b64) {
+  const s = atob(b64), u = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+  term.write(u);
+}
+function termReset() { term.reset(); }
+
+document.fonts.load('14px "JetBrains Mono"').then(doFit);
+doFit();
+</script>
+</body>
+</html>

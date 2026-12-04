@@ -1,0 +1,39 @@
+name: Android APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Fetch xterm.js and JetBrains Mono into the app assets
+        run: |
+          mkdir -p /tmp/npm && cd /tmp/npm
+          npm pack xterm@5.3.0 xterm-addon-fit@0.8.0 @fontsource/jetbrains-mono@5
+          for f in *.tgz; do mkdir "x-${f%.tgz}" && tar -xzf "$f" -C "x-${f%.tgz}"; done
+          A="$GITHUB_WORKSPACE/phone/app/src/main/assets"
+          mkdir -p "$A"
+          cp x-xterm-5*/package/lib/xterm.js x-xterm-5*/package/css/xterm.css "$A/"
+          cp x-xterm-addon-fit-*/package/lib/xterm-addon-fit.js "$A/"
+          cp x-fontsource-jetbrains-mono-*/package/files/jetbrains-mono-latin-400-normal.woff2 "$A/jb400.woff2"
+          cp x-fontsource-jetbrains-mono-*/package/files/jetbrains-mono-latin-700-normal.woff2 "$A/jb700.woff2"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build debug APK
+        run: gradle -p phone assembleDebug --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sshOverWeb-phone-debug
+          path: phone/app/build/outputs/apk/debug/*.apk
