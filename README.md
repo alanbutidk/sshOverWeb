@@ -1,4 +1,4 @@
-<p align="center"><img src="logo/sshOverWeb.svg" width="120" alt="sshOverWeb logo"></p>
+<p align="center"><img src="logo/sshOverWeb.png" width="120" alt="sshOverWeb logo"></p>
 
 <h1 align="center">sshOverWeb</h1>
 
