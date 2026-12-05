@@ -15,12 +15,12 @@ There is also an **Android app** (in [`phone/`](phone)) with an Esc/Ctrl/Alt/Fn 
 
 ```
  browser or phone app             how it gets in                your PC
-┌───────────────────────┐ wss:// ┌──────────────────────┐    ┌────────────────────┐
-│ index.html (GitHub    │ ─────► │ cloudflared tunnel,  │ ─► │ sshonweb.exe       │
-│ Pages) or the Android │        │ nginx / Caddy, or    │    │  ├─ cmd / pwsh     │
-│ app                   │        │ your Wi-Fi           │    │  ├─ SSH to hosts   │
-└───────────────────────┘        └──────────────────────┘    │  └─ file downloads │
-                                                             └────────────────────┘
+âââââââââââââââââââââââââ wss:// ââââââââââââââââââââââââ    ââââââââââââââââââââââ
+â index.html (GitHub    â ââââââº â cloudflared tunnel,  â ââº â sshonweb.exe       â
+â Pages) or the Android â        â nginx / Caddy, or    â    â  ââ cmd / pwsh     â
+â app                   â        â your Wi-Fi           â    â  ââ SSH to hosts   â
+âââââââââââââââââââââââââ        ââââââââââââââââââââââââ    â  ââ file downloads â
+                                                             ââââââââââââââââââââââ
 ```
 
 ## What you need
@@ -103,7 +103,7 @@ Your keystrokes go to the server, so Enter still quits it and `p`, `l` and `r <i
 
 ### 1. Put the page on GitHub
 
-Add `index.html` to a repo, then go to **Settings â Pages**, choose "Deploy from a branch", `main`, `/ (root)`. After a few minutes you'll have `https://<you>.github.io/<repo>/`.
+Add `index.html` to a repo, then go to **Settings Ã¢ÂÂ Pages**, choose "Deploy from a branch", `main`, `/ (root)`. After a few minutes you'll have `https://<you>.github.io/<repo>/`.
 
 ### 2. Start the server
 
@@ -156,10 +156,10 @@ While the server runs: `p` prints a new pairing code, `l` lists linked phones, `
 
 ## Using the terminal
 
-- **Tabs:** press **+** to open another session. Your link and key are already filled in, so you only choose what to run. Close a tab with its **Ã** or a middle-click.
+- **Tabs:** press **+** to open another session. Your link and key are already filled in, so you only choose what to run. Close a tab with its **ÃÂ** or a middle-click.
 - **Local programs:** type a name (`cmd.exe`), a full path (`C:\Program Files\PowerShell\7\pwsh.exe`), or a command with arguments (`cmd.exe /k echo hi`). Use the chips for the common ones.
 - **Copy and paste:** select text and press Ctrl+C to copy. With nothing selected, Ctrl+C sends the usual interrupt. Paste with Ctrl+V.
-- **Text size:** the **Aâ** and **A+** buttons.
+- **Text size:** the **AÃ¢ÂÂ** and **A+** buttons.
 - **Downloading a file:** press **Download** and type a path relative to your `--download-root`, like `logs/output.txt`. The file is held in browser memory while it downloads, so it suits normal files better than multi-gigabyte ones.
 
 ## The Android app
@@ -233,7 +233,7 @@ Anyone who has the session key and the link can run commands on your PC if you s
 - `phone/`: the Android app and its [protocol notes](phone/PROTOCOL.md)
 - `.github/workflows/android.yml`: builds the APK
 - `deploy/`: `nginx.conf` and `Caddyfile` examples
-- `logo/`: the logo (`sshOverWeb.svg`/`.png`), the Windows icon and `icon.rc`, embedded into the exe at build time
+- `logo/`: the logo (`logo.svg`, `sshOverWeb.png`), the Windows icon (`sshOverWeb.ico`) and `icon.rc`, embedded into the exe at build time
 - `LICENSE`: the full GPL-3.0 text
 
 ## License
