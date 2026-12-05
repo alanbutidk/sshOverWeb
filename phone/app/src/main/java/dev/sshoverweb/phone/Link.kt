@@ -56,7 +56,7 @@ class Link(private val l: Listener) {
     }
 
     companion object {
-        /** The server must be started with: --origin app://sshoverweb-phone */
+        /** The server must be started with --phone (or --pair): it allows this origin. */
         const val ORIGIN = "app://sshoverweb-phone"
         private val client = OkHttpClient.Builder().readTimeout(0, TimeUnit.MILLISECONDS).build()
     }

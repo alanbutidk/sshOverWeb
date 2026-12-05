@@ -18,7 +18,7 @@ CFLAGS    = -O2 -Wall -I$(CIVET)/include -DUSE_WEBSOCKET -DNO_SSL -DNO_CGI -DLIB
 LDFLAGS   = -mconsole -static
 LDLIBS    = -lssh -lssl -lcrypto -lz -lws2_32 -lbcrypt -lcrypt32 -liphlpapi -lgdi32 -luser32 -ladvapi32
 
-OBJS      = sshonweb.o civetweb.o icon.o
+OBJS      = sshonweb.o pairing.o civetweb.o icon.o
 
 # cmd.exe has no rm; MSYS2 shells do.
 ifeq ($(findstring cmd,$(SHELL)),cmd)
@@ -37,7 +37,11 @@ $(TARGET): $(OBJS)
 	$(CC) -o $@ $(OBJS) $(LDFLAGS) $(LDLIBS)
 
 # Your code. The CivetWeb checkout must exist first because of civetweb.h.
-sshonweb.o: sshonweb.c | $(CIVET)/src/civetweb.c
+sshonweb.o: sshonweb.c pairing.h | $(CIVET)/src/civetweb.c
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+# Phone pairing (uses OpenSSL).
+pairing.o: pairing.c pairing.h
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 # CivetWeb, built as its own object so editing sshonweb.c does not recompile it.
@@ -45,8 +49,8 @@ civetweb.o: $(CIVET)/src/civetweb.c
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 # The icon: windres turns icon.rc (which points at icon.ico) into a linkable object.
-icon.o: icon.rc icon.ico
-	$(WINDRES) icon.rc -O coff -o $@
+icon.o: logo/icon.rc logo/sshOverWeb.ico
+	$(WINDRES) --include-dir=logo logo/icon.rc -O coff -o $@
 
 # Fetch CivetWeb if it is not there yet.
 $(CIVET)/src/civetweb.c:

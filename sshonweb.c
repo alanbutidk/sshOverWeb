@@ -39,6 +39,8 @@
 #include "civetweb.h"
 #include <libssh/libssh.h>
 
+#include "pairing.h"
+
 #pragma comment(lib, "bcrypt.lib")
 #pragma comment(lib, "ws2_32.lib")
 
@@ -54,6 +56,12 @@ static int g_allow_local = 0;
 static const char *g_web_file = "index.html";
 static char g_origins[MAX_ORIGINS][128];
 static int g_norigins = 0;
+
+/* Phone app support (--phone / --pair). */
+#define PHONE_ORIGIN "app://sshoverweb-phone"
+static int g_phone = 0;
+static char g_bind[64] = "127.0.0.1";
+static const char *g_dev_file = "devices.txt";
 
 static int g_dl_enabled = 0;
 static wchar_t g_dl_root_in[1024];  /* as given, for joining      */
@@ -73,6 +81,9 @@ typedef struct {
   volatile LONG active; /* session running and websocket usable */
   volatile LONG stop;   /* reader thread must exit (local mode)  */
   int authed;
+  int dev_stage; /* 1 = nonce sent to a phone, waiting for its signature */
+  char dev[40];  /* id of the phone that is logging in                   */
+  unsigned char nonce[32];
   HANDLE reader_thread;
 } client_ctx;
 
@@ -258,6 +269,8 @@ static int origin_allowed(const char *origin) {
   snprintf(b, sizeof(b), "http://localhost:%d", g_port);
   if (strcmp(origin, a) == 0 || strcmp(origin, b) == 0)
     return 1;
+  if (g_phone && strcmp(origin, PHONE_ORIGIN) == 0)
+    return 1;
   for (int i = 0; i < g_norigins; i++)
     if (strcmp(origin, g_origins[i]) == 0)
       return 1;
@@ -268,7 +281,7 @@ static int origin_allowed(const char *origin) {
  * (DNS-rebinding defence). Behind a tunnel the Host is the tunnel's name, so
  * the Origin allow-list plus the session key carry the protection instead. */
 static int host_ok(const struct mg_connection *conn) {
-  if (g_norigins > 0)
+  if (g_norigins > 0 || g_phone)
     return 1;
   const char *h = mg_get_header(conn, "Host");
   if (!h)
@@ -775,6 +788,45 @@ static void ws_ready_handler(struct mg_connection *conn, void *cbdata) {
   mg_set_user_connection_data(conn, ctx);
 }
 
+/* ---- phone app: link-your-phone and key-less login ---- */
+
+static int handle_pair(struct mg_connection *conn, char *data, size_t len,
+                       const char *code) {
+  char name[64] = {0}, pub[256] = {0}, dev[40] = {0};
+  json_get_str(data, len, "name", name, sizeof(name));
+  int ok = json_get_str(data, len, "pub", pub, sizeof(pub)) &&
+           pairing_try_pair(code, name, pub, dev, sizeof(dev));
+  if (!ok) {
+    ws_say(conn, "Pairing failed: the code is wrong or expired.\r\n");
+    Sleep(1000);
+    return 0;
+  }
+  char reply[96];
+  snprintf(reply, sizeof(reply), "{\"dev\":\"%s\"}", dev);
+  mg_websocket_write(conn, MG_WEBSOCKET_OPCODE_TEXT, reply, strlen(reply));
+  printf("Linked phone %s (%s)\n", dev, name);
+  fflush(stdout);
+  return 0; /* the phone reconnects with its device key */
+}
+
+static int handle_dev_hello(struct mg_connection *conn, client_ctx *ctx,
+                            const char *dev) {
+  if (!pairing_dev_known(dev) ||
+      !pairing_new_nonce(ctx->nonce, sizeof(ctx->nonce))) {
+    ws_say(conn, "Unknown phone. Link it again.\r\n");
+    Sleep(1000);
+    return 0;
+  }
+  snprintf(ctx->dev, sizeof(ctx->dev), "%s", dev);
+  char hex[65], reply[96];
+  for (int i = 0; i < 32; i++)
+    snprintf(hex + i * 2, 3, "%02x", ctx->nonce[i]);
+  snprintf(reply, sizeof(reply), "{\"nonce\":\"%s\"}", hex);
+  mg_websocket_write(conn, MG_WEBSOCKET_OPCODE_TEXT, reply, strlen(reply));
+  ctx->dev_stage = 1;
+  return 1; /* keep the connection: the signature comes next */
+}
+
 static int ws_data_handler(struct mg_connection *conn, int bits, char *data,
                            size_t len, void *cbdata) {
   (void)cbdata;
@@ -796,10 +848,24 @@ static int ws_data_handler(struct mg_connection *conn, int bits, char *data,
          user[128] = {0}, pass[256] = {0}, cmd[512] = {0}, cwd[512] = {0},
          cols_str[16] = {0}, rows_str[16] = {0};
 
-    if (!json_get_str(data, len, "tok", tok, sizeof(tok)) ||
-        !secure_token_match(tok, strlen(tok))) {
+    int auth_ok = 0;
+    if (ctx->dev_stage == 1) {
+      char sig[256] = {0};
+      auth_ok = g_phone && json_get_str(data, len, "sig", sig, sizeof(sig)) &&
+                pairing_verify(ctx->dev, ctx->nonce, sizeof(ctx->nonce), sig);
+    } else {
+      char pc[32] = {0}, dv[40] = {0};
+      if (g_phone && json_get_str(data, len, "pair", pc, sizeof(pc)))
+        return handle_pair(conn, data, len, pc);
+      if (g_phone && json_get_str(data, len, "dev", dv, sizeof(dv)))
+        return handle_dev_hello(conn, ctx, dv);
+      auth_ok = json_get_str(data, len, "tok", tok, sizeof(tok)) &&
+                secure_token_match(tok, strlen(tok));
+    }
+    if (!auth_ok) {
       SecureZeroMemory(data, len);
-      ws_say(conn, "Invalid Session Key.\r\n");
+      ws_say(conn, ctx->dev_stage == 1 ? "Phone authentication failed.\r\n"
+                                       : "Invalid Session Key.\r\n");
       Sleep(1000); /* slow down brute-force attempts */
       return 0;
     }
@@ -947,7 +1013,8 @@ static void ws_close_handler(const struct mg_connection *conn, void *cbdata) {
 static void usage(const char *exe) {
   fprintf(stderr,
           "Usage: %s [--port N] [--origin https://you.github.io]... [--local]\n"
-          "          [--download-root DIR] [--web index.html]\n",
+          "          [--download-root DIR] [--web index.html]\n"
+          "          [--bind ADDR] [--phone] [--pair] [--devices FILE]\n",
           exe);
 }
 
@@ -968,6 +1035,29 @@ static int add_origin(const char *s) {
   g_origins[g_norigins][n] = 0;
   g_norigins++;
   return 1;
+}
+
+static int set_bind(const char *s) {
+  size_t n = strlen(s);
+  if (n == 0 || n >= sizeof(g_bind))
+    return 0;
+  for (size_t i = 0; i < n; i++) {
+    char c = s[i];
+    if (!((c >= '0' && c <= '9') || c == '.' || c == ':' || c == '[' ||
+          c == ']' || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')))
+      return 0;
+  }
+  memcpy(g_bind, s, n + 1);
+  return 1;
+}
+
+static void print_pair_code(void) {
+  char code[16];
+  if (!g_phone || !pairing_new_code(code, sizeof(code)))
+    printf("Pairing is off. Start the server with --pair.\n");
+  else
+    printf("PAIR CODE: %s (valid %d s, one use)\n", code, PAIRING_CODE_TTL);
+  fflush(stdout);
 }
 
 static int init_download_root(const char *dir) {
@@ -998,6 +1088,7 @@ static int init_download_root(const char *dir) {
 
 int main(int argc, char **argv) {
   const char *dl_root = NULL;
+  int want_pair = 0;
   for (int i = 1; i < argc; i++) {
     const char *a = argv[i];
     if (!strcmp(a, "--port") && i + 1 < argc) {
@@ -1018,6 +1109,18 @@ int main(int argc, char **argv) {
       dl_root = argv[++i];
     } else if (!strcmp(a, "--web") && i + 1 < argc) {
       g_web_file = argv[++i];
+    } else if (!strcmp(a, "--bind") && i + 1 < argc) {
+      if (!set_bind(argv[++i])) {
+        fprintf(stderr, "Bad --bind address\n");
+        return 1;
+      }
+    } else if (!strcmp(a, "--phone")) {
+      g_phone = 1;
+    } else if (!strcmp(a, "--pair")) {
+      g_phone = 1;
+      want_pair = 1;
+    } else if (!strcmp(a, "--devices") && i + 1 < argc) {
+      g_dev_file = argv[++i];
     } else {
       usage(argv[0]);
       return 1;
@@ -1031,13 +1134,17 @@ int main(int argc, char **argv) {
     fprintf(stderr, "ERROR: CSPRNG failed.\n");
     return 1;
   }
+  if (g_phone && !pairing_init(g_dev_file)) {
+    fprintf(stderr, "ERROR: cannot use the device file '%s'\n", g_dev_file);
+    return 1;
+  }
   if (!mg_check_feature(MG_FEATURES_WEBSOCKET)) {
     fprintf(stderr, "ERROR: No WS support.\n");
     return 1;
   }
 
-  char listen_addr[32];
-  snprintf(listen_addr, sizeof(listen_addr), "127.0.0.1:%d", g_port);
+  char listen_addr[96];
+  snprintf(listen_addr, sizeof(listen_addr), "%s:%d", g_bind, g_port);
   const char *options[] = {"listening_ports", listen_addr, "num_threads", "16",
                            NULL};
 
@@ -1057,7 +1164,11 @@ int main(int argc, char **argv) {
   mg_set_websocket_handler(ctx, "/ws", ws_connect_handler, ws_ready_handler,
                            ws_data_handler, ws_close_handler, NULL);
 
-  printf("SSHOnWeb listening on http://127.0.0.1:%d\n", g_port);
+  printf("SSHOnWeb listening on http://%s:%d\n", g_bind, g_port);
+  if (strcmp(g_bind, "127.0.0.1") != 0 && strcmp(g_bind, "[::1]") != 0)
+    printf("WARNING: reachable from your network. Traffic is NOT encrypted "
+           "unless nginx, cloudflared or a VPN adds TLS in front.\n");
+  printf("Phone app    : %s\n", g_phone ? "ENABLED (--phone)" : "off");
   printf("Local shells : %s\n", g_allow_local ? "ENABLED (--local)" : "off");
   printf("Downloads    : %s\n", g_dl_enabled ? dl_root : "off");
   for (int i = 0; i < g_norigins; i++)
@@ -1067,9 +1178,30 @@ int main(int argc, char **argv) {
   printf("Paste the https://....trycloudflare.com link into the frontend.\n");
   printf("\nSSHOverWeb Token (DO NOT SHARE WITH ANYONE!):\n%s\n",
          RUNTIME_TOKEN);
-  printf("\nPress Enter to quit.\n");
+  printf("\nPress Enter to quit.%s\n",
+         g_phone ? "  p = new pairing code, l = list phones, r <id> = revoke."
+                 : "");
+  if (want_pair)
+    print_pair_code();
   fflush(stdout);
-  getchar();
+  char line[160];
+  while (fgets(line, sizeof(line), stdin)) {
+    if (line[0] == 'p' || line[0] == 'P') {
+      print_pair_code();
+    } else if (g_phone && (line[0] == 'l' || line[0] == 'L')) {
+      pairing_list(stdout);
+      fflush(stdout);
+    } else if (g_phone && (line[0] == 'r' || line[0] == 'R') &&
+               line[1] == ' ') {
+      char *id = line + 2;
+      id[strcspn(id, "\r\n ")] = 0;
+      printf(pairing_revoke(id) ? "Revoked %s\n" : "No such phone: %s\n", id);
+      fflush(stdout);
+    } else if (line[0] == '\r' || line[0] == '\n' || line[0] == 'q' ||
+               line[0] == 'Q') {
+      break;
+    }
+  }
 
   SecureZeroMemory(RUNTIME_TOKEN, sizeof(RUNTIME_TOKEN));
   mg_stop(ctx);
