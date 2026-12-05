@@ -16,33 +16,55 @@ html, body { margin: 0; height: 100%; background: #0f1117; overflow: hidden; }
 <script src="xterm.js"></script>
 <script src="xterm-addon-fit.js"></script>
 <script>
-const term = new Terminal({
-  fontFamily: '"JetBrains Mono", monospace', fontSize: 14, fontWeightBold: "700",
-  cursorBlink: true, scrollback: 5000,
-  theme: { background: "#0f1117", foreground: "#c0caf5", cursor: "#c0caf5", selectionBackground: "#33467c" }
-});
-const fit = new FitAddon.FitAddon();
-term.loadAddon(fit);
-term.open(document.getElementById("t"));
+let term = null, fit = null;
+const el = document.getElementById("t");
 
 function doFit() {
+  if (!term) return false;
   const d = fit.proposeDimensions();
-  if (!d || !d.cols || !d.rows) return;
+  if (!d || !d.cols || !d.rows) return false;
   fit.fit();
   Android.onResize(term.cols, term.rows);
+  return true;
 }
-new ResizeObserver(doFit).observe(document.getElementById("t"));
-term.onData(d => Android.onInput(d));
+
+function build() {
+  if (term) { term.dispose(); term = null; }
+  el.textContent = "";
+  term = new Terminal({
+    fontFamily: '"JetBrains Mono", monospace', fontSize: 14, fontWeightBold: "700",
+    cursorBlink: true, scrollback: 5000,
+    theme: { background: "#0f1117", foreground: "#c0caf5", cursor: "#c0caf5", selectionBackground: "#33467c" }
+  });
+  fit = new FitAddon.FitAddon();
+  term.loadAddon(fit);
+  term.open(el);
+  term.onData(d => Android.onInput(d));
+  const fonts = document.fonts ? document.fonts.load('14px "JetBrains Mono"') : Promise.resolve();
+  fonts.catch(() => {}).then(() => {
+    let n = 0;
+    const t = setInterval(() => { if (doFit() || ++n > 30) clearInterval(t); }, 100);
+  });
+}
+
+/* Called by the app when the terminal screen is shown. xterm measures its
+   characters when it opens, so wait until the page really has a size. */
+function termStart() {
+  let n = 0;
+  (function wait() {
+    if (el.clientWidth > 50 && el.clientHeight > 50) return build();
+    if (++n < 100) setTimeout(wait, 50); else build();
+  })();
+}
+
+new ResizeObserver(() => doFit()).observe(el);
 
 function termWrite(b64) {
+  if (!term) return;
   const s = atob(b64), u = new Uint8Array(s.length);
   for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
   term.write(u);
 }
-function termReset() { term.reset(); }
-
-document.fonts.load('14px "JetBrains Mono"').then(doFit);
-doFit();
 </script>
 </body>
 </html>

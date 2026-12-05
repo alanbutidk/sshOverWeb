@@ -281,7 +281,7 @@ class MainActivity : AppCompatActivity() {
         form.visibility = View.GONE
         termPanel.visibility = View.VISIBLE
         termStatus.text = "connecting..."
-        termJs("termReset()")
+        termJs("termStart()") // the page builds the terminal once it is visible and has a size
     }
 
     private fun showForm() {
@@ -402,7 +402,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun live() {
-        termStatus.text = "connected"
+        termStatus.text = "login sent, waiting for the server..."
         ui.removeCallbacks(keepAlive)
         ui.postDelayed(keepAlive, 25000)
     }
@@ -436,7 +436,10 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                override fun onBinary(b: ByteArray) { toTerm(b) }
+                override fun onBinary(b: ByteArray) {
+                    toTerm(b)
+                    ui.post { termStatus.text = "connected" }
+                }
 
                 override fun onClosed(why: String) {
                     ui.post {
@@ -445,6 +448,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             })
+            toTerm("[connecting to $url]\r\n".toByteArray())
             link?.close()
             link = l
             l.open(url)
