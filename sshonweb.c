@@ -709,6 +709,14 @@ static int start_local_session(struct mg_connection *conn, client_ctx *ctx,
   STARTUPINFOEXW si;
   ZeroMemory(&si, sizeof(si));
   si.StartupInfo.cb = sizeof(si);
+  /* Give the child the pseudo-console, never our own stdio. When this server
+   * runs with redirected stdout (for example under the Python launcher), a
+   * child that inherits our handles writes its output to that pipe instead of
+   * the terminal session. */
+  si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+  si.StartupInfo.hStdInput = INVALID_HANDLE_VALUE;
+  si.StartupInfo.hStdOutput = INVALID_HANDLE_VALUE;
+  si.StartupInfo.hStdError = INVALID_HANDLE_VALUE;
   SIZE_T attr_sz = 0;
   InitializeProcThreadAttributeList(NULL, 1, 0, &attr_sz);
   si.lpAttributeList =
