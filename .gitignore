@@ -3,3 +3,4 @@ sshonweb # elf binary
 civetweb
 *.o
 devices.txt
+server.pem

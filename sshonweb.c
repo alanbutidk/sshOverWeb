@@ -40,6 +40,7 @@
 #include <libssh/libssh.h>
 
 #include "pairing.h"
+#include "tls.h"
 
 #pragma comment(lib, "bcrypt.lib")
 #pragma comment(lib, "ws2_32.lib")
@@ -62,6 +63,12 @@ static int g_norigins = 0;
 static int g_phone = 0;
 static char g_bind[64] = "127.0.0.1";
 static const char *g_dev_file = "devices.txt";
+
+/* Encrypted listener for phones on the LAN (--tls). */
+static int g_tls = 0;
+static int g_tls_port = 8443;
+static const char *g_cert_file = "server.pem";
+static char g_tls_fp[65];
 
 static int g_dl_enabled = 0;
 static wchar_t g_dl_root_in[1024];  /* as given, for joining      */
@@ -1022,7 +1029,8 @@ static void usage(const char *exe) {
   fprintf(stderr,
           "Usage: %s [--port N] [--origin https://you.github.io]... [--local]\n"
           "          [--download-root DIR] [--web index.html]\n"
-          "          [--bind ADDR] [--phone] [--pair] [--devices FILE]\n",
+          "          [--bind ADDR] [--phone] [--pair] [--devices FILE]\n"
+          "          [--tls] [--tls-port N] [--cert FILE]\n",
           exe);
 }
 
@@ -1129,6 +1137,16 @@ int main(int argc, char **argv) {
       want_pair = 1;
     } else if (!strcmp(a, "--devices") && i + 1 < argc) {
       g_dev_file = argv[++i];
+    } else if (!strcmp(a, "--tls")) {
+      g_tls = 1;
+    } else if (!strcmp(a, "--tls-port") && i + 1 < argc) {
+      g_tls_port = atoi(argv[++i]);
+      if (g_tls_port < 1 || g_tls_port > 65535) {
+        fprintf(stderr, "Bad --tls-port\n");
+        return 1;
+      }
+    } else if (!strcmp(a, "--cert") && i + 1 < argc) {
+      g_cert_file = argv[++i];
     } else {
       usage(argv[0]);
       return 1;
@@ -1151,17 +1169,42 @@ int main(int argc, char **argv) {
     return 1;
   }
 
-  char listen_addr[96];
+  char listen_addr[160];
   snprintf(listen_addr, sizeof(listen_addr), "%s:%d", g_bind, g_port);
-  const char *options[] = {"listening_ports", listen_addr, "num_threads", "16",
-                           NULL};
+  if (g_tls) {
+    if (!mg_check_feature(MG_FEATURES_TLS)) {
+      fprintf(stderr, "ERROR: this build has no TLS support (see the makefile).\n");
+      return 1;
+    }
+    if (!tls_prepare(g_cert_file, g_tls_fp, sizeof(g_tls_fp))) {
+      fprintf(stderr, "ERROR: cannot create or read the certificate '%s'\n",
+              g_cert_file);
+      return 1;
+    }
+    size_t n = strlen(listen_addr);
+    snprintf(listen_addr + n, sizeof(listen_addr) - n, ",0.0.0.0:%ds",
+             g_tls_port);
+  }
+  const char *options[12];
+  int no = 0;
+  options[no++] = "listening_ports";
+  options[no++] = listen_addr;
+  options[no++] = "num_threads";
+  options[no++] = "16";
+  if (g_tls) {
+    options[no++] = "ssl_certificate";
+    options[no++] = g_cert_file;
+    options[no++] = "ssl_protocol_version";
+    options[no++] = "4"; /* TLS 1.2 and newer */
+  }
+  options[no] = NULL;
 
   struct mg_callbacks callbacks;
   memset(&callbacks, 0, sizeof(callbacks));
   callbacks.log_message = log_message_handler;
 
   ssh_init();
-  mg_init_library(MG_FEATURES_WEBSOCKET);
+  mg_init_library(MG_FEATURES_WEBSOCKET | (g_tls ? MG_FEATURES_TLS : 0));
   struct mg_context *ctx = mg_start(&callbacks, 0, options);
   if (!ctx) {
     fprintf(stderr, "ERROR: mg_start() failed (port %d in use?).\n", g_port);
@@ -1176,6 +1219,11 @@ int main(int argc, char **argv) {
   if (strcmp(g_bind, "127.0.0.1") != 0 && strcmp(g_bind, "[::1]") != 0)
     printf("WARNING: reachable from your network. Traffic is NOT encrypted "
            "unless nginx, cloudflared or a VPN adds TLS in front.\n");
+  if (g_tls) {
+    printf("TLS          : listening on 0.0.0.0:%d (self-signed, %s)\n",
+           g_tls_port, g_cert_file);
+    printf("TLS FINGERPRINT: %s\n", g_tls_fp);
+  }
   printf("Phone app    : %s\n", g_phone ? "ENABLED (--phone)" : "off");
   printf("Local shells : %s\n", g_allow_local ? "ENABLED (--local)" : "off");
   printf("Downloads    : %s\n", g_dl_enabled ? dl_root : "off");

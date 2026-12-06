@@ -12,13 +12,14 @@ CIVET     = civetweb
 CIVET_TAG = v1.16
 CIVET_URL = https://github.com/civetweb/civetweb
 
-# CivetWeb is compiled from source: websockets on, its own TLS and CGI off.
+# CivetWeb is compiled from source: websockets on, TLS linked in statically
+# (OpenSSL 3, used by the encrypted --tls listener), CGI off.
 # LIBSSH_STATIC is needed when linking libssh statically.
-CFLAGS    = -O2 -Wall -I$(CIVET)/include -DUSE_WEBSOCKET -DNO_SSL -DNO_CGI -DLIBSSH_STATIC
+CFLAGS    = -O2 -Wall -I$(CIVET)/include -DUSE_WEBSOCKET -DNO_SSL_DL -DOPENSSL_API_3_0 -DNO_CGI -DLIBSSH_STATIC
 LDFLAGS   = -mconsole -static
 LDLIBS    = -lssh -lssl -lcrypto -lz -lws2_32 -lbcrypt -lcrypt32 -liphlpapi -lgdi32 -luser32 -ladvapi32
 
-OBJS      = sshonweb.o pairing.o civetweb.o icon.o
+OBJS      = sshonweb.o pairing.o tls.o civetweb.o icon.o
 
 # cmd.exe has no rm; MSYS2 shells do.
 ifeq ($(findstring cmd,$(SHELL)),cmd)
@@ -37,11 +38,15 @@ $(TARGET): $(OBJS)
 	$(CC) -o $@ $(OBJS) $(LDFLAGS) $(LDLIBS)
 
 # Your code. The CivetWeb checkout must exist first because of civetweb.h.
-sshonweb.o: sshonweb.c pairing.h | $(CIVET)/src/civetweb.c
+sshonweb.o: sshonweb.c pairing.h tls.h | $(CIVET)/src/civetweb.c
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 # Phone pairing (uses OpenSSL).
 pairing.o: pairing.c pairing.h
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+# Self-signed certificate for the encrypted LAN listener (uses OpenSSL).
+tls.o: tls.c tls.h
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 # CivetWeb, built as its own object so editing sshonweb.c does not recompile it.

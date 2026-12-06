@@ -176,8 +176,9 @@ def start_tunnel(explicit, port):
     return proc
 
 
-STATE = {"tunnel": None, "tunnel_dead": False}
+STATE = {"tunnel": None, "tunnel_dead": False, "fp": None}
 PAIR_RE = re.compile(r"PAIR CODE: ([A-Z2-9]{8})")
+FP_RE = re.compile(r"TLS FINGERPRINT: ([0-9a-f]{64})")
 
 
 def lan_ip():
@@ -200,12 +201,26 @@ def server_bind(server_args):
     return "127.0.0.1"
 
 
+def server_tls_port(server_args):
+    if "--tls-port" in server_args:
+        try:
+            return int(server_args[server_args.index("--tls-port") + 1])
+        except (IndexError, ValueError):
+            pass
+    return 8443
+
+
 def pair_link(args, server_args, code):
-    """sshow://pair link for the phone: your own proxy, else the tunnel, else the LAN."""
+    """sshow://pair link: your own proxy, else the encrypted LAN address, else the tunnel."""
     port = server_port(server_args)
     bind = server_bind(server_args)
+    extra = ""
     if args.public_url:
         base = args.public_url
+    elif args.lan:
+        base = "https://%s:%d" % (lan_ip(), server_tls_port(server_args))
+        if STATE["fp"]:
+            extra = "&fp=" + STATE["fp"]  # the phone pins this certificate
     elif STATE["tunnel"]:
         base = STATE["tunnel"]
     elif bind not in ("127.0.0.1", "localhost"):
@@ -216,7 +231,7 @@ def pair_link(args, server_args, code):
         base = "https://" + base
     u = urlparse(base)
     tls = "&tls=1" if u.scheme in ("https", "wss") else ""
-    return "sshow://pair?host=%s&code=%s%s" % (quote(u.netloc, safe=":"), code, tls)
+    return "sshow://pair?host=%s&code=%s%s%s" % (quote(u.netloc, safe=":"), code, tls, extra)
 
 
 def show_qr(link):
@@ -233,8 +248,13 @@ def show_qr(link):
 
 def show_pair(args, server_args, code):
     def run():
-        waiting_for_tunnel = (not args.public_url and args.tunnel == "cloudflared"
-                              and not args.no_tunnel)
+        waiting_for_tunnel = (not args.public_url and not args.lan
+                              and args.tunnel == "cloudflared" and not args.no_tunnel)
+        if args.lan and not args.public_url:
+            for _ in range(40):  # the certificate fingerprint is printed at start
+                if STATE["fp"]:
+                    break
+                time.sleep(0.25)
         if waiting_for_tunnel:
             for _ in range(60):  # the tunnel link shows up a few seconds after start
                 if STATE["tunnel"] or STATE["tunnel_dead"]:
@@ -288,13 +308,13 @@ def main():
     ap.add_argument("--public-url", help="address your own proxy serves (nginx, Caddy, Tailscale); "
                                          "used in the phone QR code")
     ap.add_argument("--lan", action="store_true",
-                    help="listen on your network (--bind 0.0.0.0 --phone) for a phone on the same Wi-Fi")
+                    help="encrypted (TLS) listener on your network (--tls --phone) for a phone on the same Wi-Fi")
     args, server_args = ap.parse_known_args()
     if args.no_tunnel:
         args.tunnel = "none"
     if args.lan:
-        if "--bind" not in server_args:
-            server_args += ["--bind", "0.0.0.0"]
+        if "--tls" not in server_args:
+            server_args += ["--tls"]
         if "--phone" not in server_args and "--pair" not in server_args:
             server_args += ["--phone"]
 
@@ -333,6 +353,9 @@ def main():
                         print("[launcher] Session key copied to the clipboard.", flush=True)
                     except OSError as e:
                         print("[launcher] Could not copy the key: %s" % e, flush=True)
+            mf = FP_RE.search(line)
+            if mf:
+                STATE["fp"] = mf.group(1)
             m = PAIR_RE.search(line)
             if m:
                 show_pair(args, server_args, m.group(1))

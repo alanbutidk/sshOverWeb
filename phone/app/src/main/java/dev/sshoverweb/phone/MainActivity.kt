@@ -377,6 +377,10 @@ class MainActivity : AppCompatActivity() {
         say(if (dev != null) "This phone is linked (device $dev). Leave the session key empty and press Connect." else "This phone is not linked yet.")
     }
 
+    private fun fpKey(address: String) = "fp:" + address.trim().trimEnd('/')
+
+    private fun pinFor(address: String): String? = prefs.getString(fpKey(address), null)
+
     private fun wsUrl(raw: String): String? {
         var s = raw.trim().trimEnd('/')
         if (s.isEmpty()) return null
@@ -449,7 +453,7 @@ class MainActivity : AppCompatActivity() {
                         termStatus.text = "disconnected"
                     }
                 }
-            })
+            }, pinFor(addr.text.toString()))
             toTerm("[connecting to $url, login: ${if (k.isNotEmpty()) "session key" else "linked phone"}]\r\n".toByteArray())
             link?.close()
             link = l
@@ -468,12 +472,15 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val address = (if (u.getQueryParameter("tls") == "1") "https://" else "") + host
+        val fp = u.getQueryParameter("fp")
         addr.setText(address)
-        prefs.edit().putString("addr", address).apply()
-        pair(wsUrl(address) ?: return, code)
+        prefs.edit().putString("addr", address)
+            .apply { if (!fp.isNullOrEmpty()) putString(fpKey(address), fp) else remove(fpKey(address)) }
+            .apply()
+        pair(wsUrl(address) ?: return, code, fp)
     }
 
-    private fun pair(url: String, code: String) {
+    private fun pair(url: String, code: String, pin: String?) {
         say("Linking...")
         val l = Link(object : Link.Listener {
             override fun onOpen() {
@@ -502,7 +509,7 @@ class MainActivity : AppCompatActivity() {
             override fun onClosed(why: String) {
                 ui.post { if (prefs.getString("dev", null) == null) say("Linking failed: $why") }
             }
-        })
+        }, pin)
         link?.close()
         link = l
         l.open(url)

@@ -24,7 +24,13 @@ Without `--phone` the server rejects the phone's WebSocket (no allowed Origin).
 
 ## Link-your-phone
 
-QR / deep link: `sshow://pair?host=<host:port>&code=<one-time code>[&tls=1]`
+QR / deep link: `sshow://pair?host=<host:port>&code=<one-time code>[&tls=1][&fp=<sha256 hex>]`
+
+`fp` is the SHA-256 fingerprint of the server's self-signed certificate (LAN with
+`--tls`). The phone stores it with the address and from then on accepts only that
+exact certificate, so the connection is encrypted and cannot be impersonated.
+Through cloudflared, nginx or Caddy there is no `fp`; the normal certificate
+checks apply.
 
 The code is 8 characters, valid for 2 minutes, usable once, and burned after 5
 wrong guesses.
