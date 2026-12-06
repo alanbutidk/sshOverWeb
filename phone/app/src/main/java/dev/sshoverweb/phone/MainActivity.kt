@@ -124,6 +124,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun field(hint: String, secret: Boolean) = EditText(this).apply {
         this.hint = hint
+        importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
         setHintTextColor(GRAY)
         setTextColor(FG)
         typeface = Typeface.MONOSPACE
@@ -373,7 +374,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshLinked() {
         val dev = prefs.getString("dev", null)
-        say(if (dev != null) "This phone is linked (device $dev)." else "This phone is not linked yet.")
+        say(if (dev != null) "This phone is linked (device $dev). Leave the session key empty and press Connect." else "This phone is not linked yet.")
     }
 
     private fun wsUrl(raw: String): String? {
@@ -412,6 +413,7 @@ class MainActivity : AppCompatActivity() {
         val k = key.text.toString().trim()
         val dev = prefs.getString("dev", null)
         if (k.isEmpty() && dev == null) return say("Enter the session key, or link this phone first.")
+        key.setText("") // the key changes on every server start; never keep an old one around
         prefs.edit()
             .putString("addr", addr.text.toString().trim())
             .putString("prog", prog.text.toString().trim())
@@ -448,7 +450,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             })
-            toTerm("[connecting to $url]\r\n".toByteArray())
+            toTerm("[connecting to $url, login: ${if (k.isNotEmpty()) "session key" else "linked phone"}]\r\n".toByteArray())
             link?.close()
             link = l
             l.open(url)
@@ -486,6 +488,7 @@ class MainActivity : AppCompatActivity() {
                 ui.post {
                     if (d.isNotEmpty()) {
                         prefs.edit().putString("dev", d).apply()
+                        key.setText("")
                         refreshLinked()
                     } else {
                         say("The server did not link this phone: $t")
