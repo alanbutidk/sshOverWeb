@@ -4,3 +4,4 @@ civetweb
 *.o
 devices.txt
 server.pem
+*.apk
