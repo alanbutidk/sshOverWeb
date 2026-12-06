@@ -1,0 +1,62 @@
+name: sshOnWeb .c source change builds
+
+on:
+  push:
+    paths:
+      - "**.c"
+      - "**.h"
+      - "Makefile"
+      - "makefile"
+  
+  pull_request:
+    paths:
+      - "**.c"
+      - "**.h"
+      - "Makefile"
+      - "makefile"
+  
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build sshOverWeb on any .c or .h or makefile changes.
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up MSYS2 for make and gcc
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            base-devel
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-make
+            mingw-w64-ucrt-x86_64-libssh
+            mingw-w64-ucrt-x86_64-openssl
+
+      - name: Build with make
+        shell: msys2 {0}
+        run: |
+          make clean
+          make
+      
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sshonweb-build
+          path: sshonweb.exe
+          if-no-files-found: error
+          retention-days: 14
+
+
+
+
+
+
+
+
+
