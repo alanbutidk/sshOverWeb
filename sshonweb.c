@@ -45,8 +45,9 @@
 #pragma comment(lib, "bcrypt.lib")
 #pragma comment(lib, "ws2_32.lib")
 
-#define MAX_AUTH_MSG 4096 /* max size of the first (login) WebSocket message   \
-                           */
+#define MAX_AUTH_MSG                                                           \
+  4096 /* max size of the first (login) WebSocket message                      \
+        */
 #define MAX_ORIGINS 4
 
 enum { MODE_SSH = 0, MODE_LOCAL = 1 };
@@ -1173,7 +1174,8 @@ int main(int argc, char **argv) {
   snprintf(listen_addr, sizeof(listen_addr), "%s:%d", g_bind, g_port);
   if (g_tls) {
     if (!mg_check_feature(MG_FEATURES_TLS)) {
-      fprintf(stderr, "ERROR: this build has no TLS support (see the makefile).\n");
+      fprintf(stderr,
+              "ERROR: this build has no TLS support (see the makefile).\n");
       return 1;
     }
     if (!tls_prepare(g_cert_file, g_tls_fp, sizeof(g_tls_fp))) {
